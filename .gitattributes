@@ -1,0 +1,5 @@
+# Review generated CAD exports as geometry.
+models/*.step -diff linguist-generated=true
+models/*.stl binary linguist-generated=true
+*.png binary
+*.webp binary
