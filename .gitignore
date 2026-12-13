@@ -4,3 +4,7 @@ __pycache__/
 /reference/
 !/.python-version
 /.codex-attachments/
+
+# Local slicer projects and session attachments
+/models/*.3mf
+/.codex-attachments/

@@ -190,3 +190,8 @@ FIT 07 uses one rear plane across the bridge and both supports. The
 
 The printed FIT 07 coupon looked good and the hose latch appeared to work.
 The combined bucket and latch assembly still needs a fit test.
+
+Full prototypes follow photos 14876–14879. The estimated profile starts
+6 mm below center, runs straight for 6 mm, then curves toward the outlet.
+A 74° bend around an axis 7 mm below center continues into a straight
+tangent tip. Photo 14880 inspired estimated 0.8 mm rounds on both edges of the scoop lip. Overall CAD length is 110.66 mm. Verify filter and bag clearance.

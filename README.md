@@ -1,7 +1,42 @@
-# DeWalt wet/dry vacuum inlet
+# DeWalt Wet/Dry Vac Downward Inlet for Dust Bags
 
-Recreate the stock sideways inlet first, then test whether turning only the
-scoop downward helps hair spread through the filter bag.
+On the vacuum used for this project, the hose enters near the center of
+the collection bag, but the stock scoop sends hair toward one end. This
+replacement aims the scoop down to test whether more of the bag gets used.
+
+## Full prototypes
+
+| Design | Print | CAD |
+| --- | --- | --- |
+| FIT 08D · downward outlet | [STL](models/full-downward.stl) | [STEP](models/full-downward.step) |
+| FIT 08S · sideways comparison | [STL](models/full-sideways.stl) | [STEP](models/full-sideways.step) |
+
+The FIT 04 bucket coupon seated and the FIT 07 hose latch engaged on the
+original vacuum. The complete assembly, bag clearance and effect on hair
+distribution still need testing. The scoop profile is estimated from photos.
+This is an independent prototype. Compatibility across DeWalt models is unknown.
+
+Print at 100% with the hose mouth on the bed. The STL files are already
+oriented this way. Start with 0.20 mm layers and three walls for a fit test.
+Preview supports at the latch and tabs. The rings have built-in tapers.
+Check the bag collar, hose release and filter clearance with the lid seated.
+
+## Build and inspect
+
+Use Python 3.13 and uv from the repository root.
+
+```sh
+uv sync --locked
+uv run --locked -m cad.full
+uv run --locked ocp-viewer --host 127.0.0.1 --port 3941
+```
+
+Run `uv run --locked -m cad.full --view` in another terminal to compare
+both models in [OCP Viewer](http://127.0.0.1:3941/viewer).
+See [measurements](docs/measurements.md) and [CAD parameters](cad/inlet.py).
+Numbered reference photos are local design notes and are omitted from the repository.
+
+## Earlier concepts and fit tests
 
 ![Stock concept from hose and bag sides](docs/concept.png)
 
@@ -20,16 +55,7 @@ X starts at the hose mouth and increases into the drum. The measured tab is prov
 clocking and engagement need confirmation. The bag neck and rounded hood
 are placeholders. Neither model has been fit tested.
 
-Local photos 14822–14826 in `reference/` came from
-[Redirect Vacuum Inlet](chatgpt-conversation://6b1d8fd1-03f4-83e8-be3f-d814994c7081).
-Photos 14828–14832 show the removed part.
-
-Start with the [measurement checklist](docs/measurements.md). Check whether
-the original part can seat and lock a quarter turn around before copying the mount.
-
-## Development
-
-Run from the repo root with Python 3.13 and uv.
+### Rebuild earlier versions
 
 ```sh
 uv sync --locked

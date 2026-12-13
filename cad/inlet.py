@@ -94,7 +94,7 @@ def web(points, width):
     return extrude(Plane.XZ * Polygon(*points, align=None), amount=width/2, both=True)
 
 
-def mount(d, *, legacy_ribs=False):
+def mount(d, *, legacy_ribs=False, smooth=False):
     r = d.barrel_od / 2
     f, c = d.flange_x, d.collar_x
     body = drum(0, c, d.barrel_od) + drum(0, d.lip_thickness, d.lip_od)
@@ -143,7 +143,7 @@ def mount(d, *, legacy_ribs=False):
             body += Rot(X=angle) * (block + lug)
             continue
         body += Rot(X=angle) * lug
-    return finish_socket(body, d, c)
+    return finish_socket(body, d, c, smooth=smooth)
 
 
 def finish_socket(body, d, c, *, smooth=False):
@@ -212,13 +212,46 @@ def finish_socket(body, d, c, *, smooth=False):
     return body - drum(-1, d.socket_depth, d.socket_id) - drum(d.socket_depth, c+1, d.bore)
 
 
-def bag_end(d, downward):
+def bag_end(d, downward, *, bend_radius=0):
     start = d.collar_x
     root = start + d.neck_length
-    tip = root + d.scoop_lead
+    tip = root + (6 if bend_radius else d.scoop_lead)
     r = d.neck_od / 2
     neck = drum(start, root, d.neck_od) + drum(root-1, root, d.neck_od+1.6)
+    if bend_radius:
+        # Support the small bag bead from the neck, mouth down.
+        neck += revolve(Polygon((root-1.8,r-0.2), (root-1.8,r),
+                                (root-1,r+0.8), (root-1,r-0.2), align=None), Axis.X)
     neck -= drum(start-1, root+1, d.bore)
+    if bend_radius:
+        # 14879: short straight root, rounded back and a tangent bill.
+        # Keep the bend axis below the open edge to avoid a folded surface.
+        from math import radians, sin, cos
+        turn = 74
+        theta = radians(turn)
+        edge_height = -6
+        lead = drum(root, tip, 2*r) - drum(root-1, tip+1, d.bore)
+        lead &= Pos(tip, 0, r+edge_height)*Box(4*r, 3*r, 2*r)
+        section = max(lead.faces().filter_by(Axis.X), key=lambda f: f.center().X)
+        axis = Axis((tip, 0, -bend_radius), (0, 1, 0))
+        bend = revolve(section, axis, turn)
+        bill = extrude(section.rotate(axis, turn), amount=26,
+                       dir=(cos(theta), 0, -sin(theta)))
+        # Cut both edges with one side profile tangent to the straight lead.
+        start_edge = (tip, 0, edge_height)
+        end_edge = (tip+46, 0, -18)
+        curve = Bezier(start_edge, (tip+19, 0, edge_height), end_edge)
+        base_path = Polyline(end_edge, (tip+46,0,-45), (tip-2,0,-45),
+                             (tip-2,0,edge_height), start_edge)
+        trim = extrude(Face(Wire([curve, *base_path.edges()])),
+                       amount=2*r, dir=(0,1,0), both=True)
+        hood = lead + ((bend + bill) - trim)
+        # Photo 14880: both edges of the scoop lip roll into the wall.
+        lip = [e for e in hood.edges().filter_by(Axis.X)
+               if abs(e.center().Z-edge_height) < 1e-5 and e.center().Y > 0]
+        assert len(lip) == 2
+        hood = fillet(lip, 0.8)
+        return neck + (hood if downward else Rot(X=90) * hood)
     # Half cylinder with a rounded closed nose, open along one side.
     def envelope(radius):
         return drum(root, tip, 2*radius) + (
@@ -240,17 +273,7 @@ def coupon(d=Dimensions(socket_depth=27.02), *, tapered=False, inner=False, fit0
     clip = Pos(origin+span/2, 0, 0) * Box(span, 2*d.flange_od, 2*d.flange_od)
     part = Rot(Y=-90) * Pos(-origin, 0, 0) * (mount(d, legacy_ribs=not fit04) & clip)
     if tapered or inner or fit04:
-        from build123d import Cone
-        rings = [(d.first_ring_x, d.first_ring_od, d.first_ring_gap),
-                           (d.second_ring_x, d.second_ring_od, d.ring_gap)]
-        for x, od, gap in rings:
-            # Keep the ring OD and upper shoulder. The flange supports the
-            # first cone where the radial projection exceeds the gap.
-            rise = min(gap, (od-d.barrel_od)/2)
-            z = x-origin-rise/2
-            cone = Cone(od/2-rise, od/2, rise)
-            core = Cylinder(d.barrel_od/2-0.5, rise+2)
-            part += Pos(0,0,z) * (cone-core)
+        part = ring_tapers(part, d, origin)
     if inner or fit04:
         # Replace the inward ledge with a 1:3 radial-to-axial transition.
         rise = 3 * (d.socket_id-d.bore)/2
@@ -268,30 +291,69 @@ def latch_coupon(d, *, revision=7):
     body = drum(0, end, d.barrel_od) + drum(0, d.lip_thickness, d.lip_od)
     part = Rot(Y=-90) * finish_socket(body, d, end, smooth=revision == 7)
     if revision in (6, 7):
-        from build123d import Cylinder
-        radius = 58.10/2
-        part -= Pos(0,0,(d.socket_depth-1)/2) * Cylinder(radius, d.socket_depth+1)
-        part -= Pos(0,0,d.socket_depth+rise/2) * Cone(radius, d.bore/2, rise)
-        if revision == 7:
-            # Round the two slot roots after cutting the final hose bore.
-            root_x = -(radius**2 - (d.loop_width/2)**2)**0.5
-            roots = [e for e in part.edges().filter_by(Axis.Z)
-                     if abs(e.center().X-root_x) < 0.01
-                     and abs(e.length-d.latch_recess) < 0.01]
-            assert len(roots) == 2
-            part = fillet(roots, 1.2)
+        part = hose_fit(part, d, rise, revision)
         return engrave(part, d, f"FIT{revision:02}", end-2.5)
     part -= Pos(0,0,d.socket_depth+rise/2) * Cone(d.socket_id/2, d.bore/2, rise)
     return engrave(part, d, "FIT05", end-2.5)
 
 
 def engrave(part, d, label, height):
-    # Engrave only the coupon, on the inner wall above the bore step.
+    # Recess the label on the inner wall beyond the hose stop.
     from math import degrees, atan2
     from build123d import Text, FontStyle
-    for letter, offset in zip(label, (-6, -3.4, -1, 3.2, 6.5)):
+    offsets = (-6, -3.4, -1, 3.2, 6.5)
+    if len(label) == 6:
+        offsets = (-8, -5.4, -3, 1.2, 4.5, 8.2)
+    for letter, offset in zip(label, offsets, strict=True):
         glyph = extrude(Text(letter, 4, font_style=FontStyle.BOLD), amount=1)
         # Place each character tangent to the bore at uniform depth.
         cutter = Pos(0, d.bore/2+0.5, height) * Rot(X=90) * glyph
         part -= Rot(Z=-degrees(atan2(offset,d.bore/2))) * cutter
     return part
+
+
+def ring_tapers(part, d, origin, *, full=False):
+    from build123d import Cone
+    rings = [(d.first_ring_x, d.first_ring_od, d.first_ring_gap),
+             (d.second_ring_x, d.second_ring_od, d.ring_gap)]
+    if full:
+        rings.extend([(d.flange_x, d.flange_od, d.flange_gap),
+                      (d.collar_x-d.collar_thickness, d.collar_od, d.collar_gap)])
+    for x, od, gap in rings:
+        # Keep the ring OD and upper shoulder. The flange supports the
+        # first cone where the radial projection exceeds the gap.
+        rise = min(gap, (od-d.barrel_od)/2)
+        z = x-origin-rise/2
+        cone = Cone(od/2-rise, od/2, rise)
+        core = Cylinder(d.barrel_od/2-0.5, rise+2)
+        ramp = Pos(0,0,z) * (cone-core)
+        if full and x == d.flange_x:
+            # The hook reaches the flange. Leave the full slot plus 1 mm
+            # per side open on the latch side (-X in print coordinates).
+            ramp -= Pos(-od/4,0,z) * Box(od/2,d.loop_width+2,rise+2)
+        part += ramp
+    return part
+
+
+def hose_fit(part, d, rise, revision):
+    from build123d import Cone
+    from build123d import Cylinder
+    radius = 58.10/2
+    part -= Pos(0,0,(d.socket_depth-1)/2) * Cylinder(radius, d.socket_depth+1)
+    part -= Pos(0,0,d.socket_depth+rise/2) * Cone(radius, d.bore/2, rise)
+    if revision == 7:
+        # Round the two slot roots after cutting the final hose bore.
+        root_x = -(radius**2 - (d.loop_width/2)**2)**0.5
+        roots = [e for e in part.edges().filter_by(Axis.Z)
+                 if abs(e.center().X-root_x) < 0.01
+                 and abs(e.length-d.latch_recess) < 0.01]
+        assert len(roots) == 2
+        part = fillet(roots, 1.2)
+    return part
+
+
+def combined_mount(d):
+    """FIT 04 exterior and FIT 07 socket, without coupon engravings."""
+    upright = Rot(Y=-90) * mount(d, smooth=True)
+    upright = ring_tapers(upright, d, 0, full=True)
+    return Rot(Y=90) * hose_fit(upright, d, 3*(d.socket_id-d.bore)/2, 7)
