@@ -120,14 +120,75 @@ if __name__ == "__main__":
 
     from build123d import export_stl
     from cad.inlet import coupon
-    model = coupon(d)
-    filename = "models/bucket-fit.step"
-    export_step(model, filename)
-    restored = import_step(filename)
-    for part in (model, restored):
-        assert part.is_valid and len(part.solids()) == 1
-        assert abs(part.volume - model.volume) < 0.01
-        assert abs(part.bounding_box().min.Z) < 1e-5
-        assert abs(part.bounding_box().max.Z - (d.collar_x-d.flange_x)) < 1e-5
-    assert export_stl(model, "models/bucket-fit.stl", tolerance=0.02, angular_tolerance=0.08)
-    print(filename, model.bounding_box(), model.volume)
+    d = Dimensions(socket_depth=27.02)  # preserve historical coupons
+    for tapered, inner, fit04, base in [(False, False, False, "models/bucket-fit"),
+                                 (True, False, False, "models/bucket-fit-02"),
+                                 (True, True, False, "models/bucket-fit-03"),
+                                 (True, True, True, "models/bucket-fit-04")]:
+        model = coupon(d, tapered=tapered, inner=inner, fit04=fit04)
+        export_step(model, base+".step")
+        restored = import_step(base+".step")
+        for part in (model, restored):
+            assert part.is_valid and len(part.solids()) == 1
+            assert abs(part.volume - model.volume) < 0.01
+            assert abs(part.bounding_box().min.Z) < 1e-5
+            assert abs(part.bounding_box().max.Z - (d.collar_x-d.flange_x)) < 1e-5
+            if fit04:
+                stop = d.collar_x-d.collar_thickness
+                for x, od in [(d.first_ring_x-1, d.first_ring_od),
+                              (d.second_ring_x- d.ring_gap/2, (d.first_ring_od+d.second_ring_od)/2),
+                              (stop-d.rib_taper-1, d.second_ring_od),
+                              (stop-d.rib_taper/2, (d.second_ring_od+d.collar_od)/2)]:
+                    for sign in (-1, 1):
+                        for delta in (-0.005, 0.005):
+                            assert part.is_inside((0, sign*(od/2+delta), x-d.flange_x)) == (delta < 0)
+            if inner:
+                for dz in (0.03, 0.75, 1.47):
+                    radius = d.socket_id/2 - dz/3
+                    z = d.socket_depth-d.flange_x+dz
+                    assert not part.is_inside((radius-0.005, 0, z))
+                    assert part.is_inside((radius+0.005, 0, z))
+            for x, od in [(d.first_ring_x, d.first_ring_od), (d.second_ring_x, d.second_ring_od)]:
+                for offset in (-0.05, 0.05):
+                    p = (od/2-1+offset)/2**0.5
+                    assert part.is_inside((p,p,x-d.flange_x-1)) == (tapered and offset < 0)
+        assert export_stl(model, base+".stl", tolerance=0.02, angular_tolerance=0.08)
+        print(base, model.volume)
+
+    from cad.inlet import latch_coupon
+    for rev in (5, 6, 7):
+        d = Dimensions() if rev == 7 else Dimensions(socket_depth=27.02)
+        socket_id = d.socket_id if rev == 5 else 58.10
+        base = f"models/latch-fit-{rev:02}"
+        model = latch_coupon(d, revision=rev)
+        export_step(model, base+".step")
+        restored = import_step(base+".step")
+        for part in (model, restored):
+            assert part.is_valid and len(part.solids()) == 1
+            assert abs(part.volume-model.volume) < 0.01
+            assert abs(part.bounding_box().min.Z) < 1e-5
+            assert abs(part.bounding_box().max.Z-(d.socket_depth+1.5+5)) < 1e-5
+            for delta in (-0.01, 0.01):
+                for z in (1, d.socket_depth-0.01):
+                    assert part.is_inside((0,socket_id/2+delta,z)) == (delta > 0)
+                throat = d.barrel_od/2 + d.loop_height
+                assert part.is_inside((-throat-delta,0,3)) == (delta > 0)
+                if rev == 7:
+                    assert part.is_inside((-throat-0.9-delta,0,1)) == (delta > 0)
+                    assert part.is_inside((-throat-4.5,0,d.lip_thickness+delta)) == (delta < 0)
+                    assert part.is_inside((-throat-0.9-4.80-delta,0,1)) == (delta < 0)
+                    for sign in (-1, 1):
+                        assert part.is_inside((-35,sign*(29.94/2+delta),1)) == (delta < 0)
+                    # The crown round ends the plane before the theoretical corner.
+                    for height in (0.01, 1, 2.4):
+                        rear = 8.18 - height*(8.18-6.48)/3.46
+                        for y in (-11, 0, 11):
+                            assert part.is_inside((-throat-height,y,rear+delta)) == (delta < 0)
+                else:
+                    assert part.is_inside((-throat-delta,0,1)) == (delta > 0)
+                for dz in (0.03, 0.75, 1.47):
+                    radius = socket_id/2 - dz*(socket_id-d.bore)/3 + delta
+                    assert part.is_inside((0,radius,d.socket_depth+dz)) == (delta > 0)
+                assert part.is_inside((-d.barrel_od/2+1, 0, d.latch_recess+delta)) == (delta > 0)
+                assert part.is_inside((-d.barrel_od/2-2, d.loop_width/2+delta, 1)) == (delta > 0)
+        assert export_stl(model, base+".stl", tolerance=0.02, angular_tolerance=0.08)

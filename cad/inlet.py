@@ -1,14 +1,14 @@
 """Photo-based concept in mm. +X into drum, +Z up, +Y left from hose end."""
 from dataclasses import dataclass
 from build123d import Axis, Box, Cylinder, Plane, Polygon, Pos, Rot, Sphere, extrude, fillet
-from build123d import Bezier, Face, Polyline, Wire, revolve
+from build123d import Bezier, Edge, Face, Polyline, Wire, revolve
 
 
 @dataclass(frozen=True)
 class Dimensions:
     socket_id: float = 57.70
     lip_od: float = 68.12
-    socket_depth: float = 27.02
+    socket_depth: float = 33.84
     barrel_od: float = 62.86
     lip_thickness: float = 2.43
     flange_gap: float = 15.64
@@ -54,7 +54,10 @@ class Dimensions:
     scoop_lead: float = 10
     loop_width: float = 20.42
     loop_outer: float = 29.94
-    bridge_depth: float = 8.25
+    bridge_depth: float = 8.25  # legacy flat bridge
+    catch_depth: float = 8.18
+    crown_depth: float = 6.48
+    rim_rise: float = 2.24
     bridge_thickness: float = 4.8
     loop_height: float = 5.88
     latch_recess: float = 6.25
@@ -80,6 +83,7 @@ class Dimensions:
     def block_height(self):
         return self.key_span - (self.first_ring_od + self.barrel_od) / 2
     rib_width: float = 2.29
+    rib_taper: float = 2.0  # estimated axial run from 14845
 
 
 def drum(start, end, diameter):
@@ -90,7 +94,7 @@ def web(points, width):
     return extrude(Plane.XZ * Polygon(*points, align=None), amount=width/2, both=True)
 
 
-def mount(d):
+def mount(d, *, legacy_ribs=False):
     r = d.barrel_od / 2
     f, c = d.flange_x, d.collar_x
     body = drum(0, c, d.barrel_od) + drum(0, d.lip_thickness, d.lip_od)
@@ -98,11 +102,19 @@ def mount(d):
     for x, thickness, diameter in ((f, d.flange_thickness, d.flange_od), (d.first_ring_x, d.first_ring_thickness, d.first_ring_od),
                                     (d.second_ring_x, d.second_ring_thickness, d.second_ring_od), (c-d.collar_thickness, d.collar_thickness, d.collar_od)):
         body += drum(x, x+thickness, diameter)
-    rib = web([(f+2,r-1), (c-1,r-1), (c-1,r+2), (f+2,r+2)], d.rib_width)
     stop = c-d.collar_thickness
-    # With the latch up, only the left and right sides have axial ribs.
-    for angle in (90, 270):
-        body += Rot(X=angle) * rib
+    if legacy_ribs:
+        rib = web([(f+2,r-1), (c-1,r-1), (c-1,r+2), (f+2,r+2)], d.rib_width)
+        for angle in (90, 270):
+            body += Rot(X=angle) * rib
+    else:
+        # Cut both side ribs from one turned profile to match ring curvature.
+        a, b = d.first_ring_od/2, d.second_ring_od/2
+        profile = Polygon((f+2,r-1), (stop,r-1), (stop,d.collar_od/2),
+                          (stop-d.rib_taper,b), (d.second_ring_x,b),
+                          (d.first_ring_x+d.first_ring_thickness,a), (f+2,a), align=None)
+        band = revolve(profile, Axis.X)
+        body += band & (Pos(c/2,0,0)*Box(c,2*d.flange_od,d.rib_width))
     for angle, length, width in ((0, d.tab_length, d.tab_width),
                                  (180, d.small_tab_length, d.small_tab_width)):
         start = stop-length
@@ -131,16 +143,68 @@ def mount(d):
             body += Rot(X=angle) * (block + lug)
             continue
         body += Rot(X=angle) * lug
+    return finish_socket(body, d, c)
+
+
+def finish_socket(body, d, c, *, smooth=False):
+    r = d.barrel_od/2
     # Open bridge above socket with triangular supports.
     top = r + d.loop_height
     side_wall = (d.loop_outer-d.loop_width)/2
-    bridge = Pos(d.bridge_depth/2, 0, top+d.bridge_thickness/2) * Box(
-        d.bridge_depth, d.loop_outer, d.bridge_thickness)
-    bridge = fillet(bridge.edges().filter_by(Axis.X), 1.2)
-    for side in (-1, 1):
-        cheek = web([(0,r-4), (13,r-4), (13,r-2), (d.bridge_depth,top+1), (0,top+1)], side_wall)
-        body += Pos(0, side*(d.loop_width+side_wall)/2, 0) * cheek
-    body += bridge
+    if smooth:
+        # Round the continuous outer shell before opening the hook window.
+        # Caliper readings include the front rim and the flat entry.
+        land, drop = 1.4, 0.9
+        crown = top + drop + d.bridge_thickness - d.rim_rise
+        depth = d.catch_depth
+        # Photo 14873: divide the exposed flats equally after the round.
+        corner = 1.4
+        rim_width = d.loop_outer
+        overhang = ((rim_width-d.loop_width)/2 - corner)/2
+        shell_width = rim_width - 2*overhang
+        # Extend the measured catch plane through both supports to the barrel.
+        slope = (depth-d.crown_depth)/(crown-top)
+        foot = depth + slope*(top-r+5)
+        shell = web([(0,r-5), (foot,r-5),
+                     (d.crown_depth,crown), (0,crown)], shell_width)
+        shell = fillet([e for e in shell.edges().filter_by(Axis.Y)
+                        if e.center().Z > crown-0.01 and e.center().X > 1], 1.5)
+        shell = fillet([e for e in shell.edges().filter_by(Axis.X)
+                        if e.center().Z > crown-0.01], corner)
+        # Share centers and tangent points along each flat with the shell.
+        # The top and side offsets differ, so the outer arcs are elliptical.
+        cy, cz = shell_width/2 - corner, crown - corner
+        ry, rz = corner + overhang, corner + d.rim_rise
+        half = rim_width/2
+        base = crown + d.rim_rise - 18
+        outline = Wire([
+            Edge.make_ellipse(ry, rz, Plane.YZ.shift_origin((0, cy, cz)), 0, 90),
+            Edge.make_line((0, cy, cz+rz), (0, -cy, cz+rz)),
+            Edge.make_ellipse(ry, rz, Plane.YZ.shift_origin((0, -cy, cz)), 90, 180),
+            *Polyline((0, -half, cz), (0, -half, base),
+                      (0, half, base), (0, half, cz)).edges(),
+        ])
+        rim = extrude(Face(outline), amount=d.lip_thickness, dir=(1,0,0))
+        shell += rim
+        # A flat lead-in precedes the rounded ramp to the measured throat.
+        opening = web([(-1,top-20), (16,top-20), (16,top),
+                       (land+drop,top), (land,top+drop), (-1,top+drop)],
+                      d.loop_width)
+        opening = fillet([e for e in opening.edges().filter_by(Axis.Y)
+                          if 0 < e.center().X < depth], 0.6)
+        shell -= opening
+        body += shell
+        roots = [e for e in body.edges().filter_by(Axis.X)
+                 if abs(abs(e.center().Y)-rim_width/2)<0.01 and e.center().Z<r]
+        body = fillet(roots, 3.0)
+    else:
+        bridge = Pos(d.bridge_depth/2, 0, top+d.bridge_thickness/2) * Box(
+            d.bridge_depth, d.loop_outer, d.bridge_thickness)
+        bridge = fillet(bridge.edges().filter_by(Axis.X), 1.2)
+        for side in (-1, 1):
+            cheek = web([(0,r-4), (13,r-4), (13,r-2), (d.bridge_depth,top+1), (0,top+1)], side_wall)
+            body += Pos(0, side*(d.loop_width+side_wall)/2, 0) * cheek
+        body += bridge
     # The circular rim resumes behind the latch opening (photo 14835).
     relief = Pos((d.latch_recess-1)/2, 0, top/2) * Box(
         d.latch_recess+1, d.loop_width, top)
@@ -167,17 +231,67 @@ def inlet(d=Dimensions(), *, downward=False):
     return mount(d) + bag_end(d, downward)
 
 
-def coupon(d=Dimensions()):
+def coupon(d=Dimensions(socket_depth=27.02), *, tapered=False, inner=False, fit04=False, fit05=False):
     """Engraved flange-to-collar section, with the hose-side flange on Z=0."""
-    span = d.collar_x-d.flange_x
-    clip = Pos(d.flange_x+span/2, 0, 0) * Box(span, 2*d.flange_od, 2*d.flange_od)
-    part = Rot(Y=-90) * Pos(-d.flange_x, 0, 0) * (mount(d) & clip)
+    if fit05:
+        return latch_coupon(d, revision=5)
+    origin = d.flange_x
+    span = d.collar_x-origin
+    clip = Pos(origin+span/2, 0, 0) * Box(span, 2*d.flange_od, 2*d.flange_od)
+    part = Rot(Y=-90) * Pos(-origin, 0, 0) * (mount(d, legacy_ribs=not fit04) & clip)
+    if tapered or inner or fit04:
+        from build123d import Cone
+        rings = [(d.first_ring_x, d.first_ring_od, d.first_ring_gap),
+                           (d.second_ring_x, d.second_ring_od, d.ring_gap)]
+        for x, od, gap in rings:
+            # Keep the ring OD and upper shoulder. The flange supports the
+            # first cone where the radial projection exceeds the gap.
+            rise = min(gap, (od-d.barrel_od)/2)
+            z = x-origin-rise/2
+            cone = Cone(od/2-rise, od/2, rise)
+            core = Cylinder(d.barrel_od/2-0.5, rise+2)
+            part += Pos(0,0,z) * (cone-core)
+    if inner or fit04:
+        # Replace the inward ledge with a 1:3 radial-to-axial transition.
+        rise = 3 * (d.socket_id-d.bore)/2
+        z = d.socket_depth-origin+rise/2
+        part -= Pos(0,0,z) * Cone(d.socket_id/2, d.bore/2, rise)
+    label = "FIT04" if fit04 else "FIT03" if inner else "FIT02" if tapered else "FIT01"
+    return engrave(part, d, label, span-5)
+
+
+def latch_coupon(d, *, revision=7):
+    """FIT 05 through 07. Leave a short land beyond the taper for the inside ID."""
+    from build123d import Cone
+    rise = 3 * (d.socket_id-d.bore)/2
+    end = d.socket_depth + rise + 5
+    body = drum(0, end, d.barrel_od) + drum(0, d.lip_thickness, d.lip_od)
+    part = Rot(Y=-90) * finish_socket(body, d, end, smooth=revision == 7)
+    if revision in (6, 7):
+        from build123d import Cylinder
+        radius = 58.10/2
+        part -= Pos(0,0,(d.socket_depth-1)/2) * Cylinder(radius, d.socket_depth+1)
+        part -= Pos(0,0,d.socket_depth+rise/2) * Cone(radius, d.bore/2, rise)
+        if revision == 7:
+            # Round the two slot roots after cutting the final hose bore.
+            root_x = -(radius**2 - (d.loop_width/2)**2)**0.5
+            roots = [e for e in part.edges().filter_by(Axis.Z)
+                     if abs(e.center().X-root_x) < 0.01
+                     and abs(e.length-d.latch_recess) < 0.01]
+            assert len(roots) == 2
+            part = fillet(roots, 1.2)
+        return engrave(part, d, f"FIT{revision:02}", end-2.5)
+    part -= Pos(0,0,d.socket_depth+rise/2) * Cone(d.socket_id/2, d.bore/2, rise)
+    return engrave(part, d, "FIT05", end-2.5)
+
+
+def engrave(part, d, label, height):
     # Engrave only the coupon, on the inner wall above the bore step.
     from math import degrees, atan2
     from build123d import Text, FontStyle
-    for letter, offset in zip("FIT01", (-6, -3.4, -1, 3.2, 6.5)):
+    for letter, offset in zip(label, (-6, -3.4, -1, 3.2, 6.5)):
         glyph = extrude(Text(letter, 4, font_style=FontStyle.BOLD), amount=1)
         # Place each character tangent to the bore at uniform depth.
-        cutter = Pos(0, d.bore/2+0.5, span-5) * Rot(X=90) * glyph
+        cutter = Pos(0, d.bore/2+0.5, height) * Rot(X=90) * glyph
         part -= Rot(Z=-degrees(atan2(offset,d.bore/2))) * cutter
     return part

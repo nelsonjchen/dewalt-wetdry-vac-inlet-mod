@@ -9,7 +9,7 @@ from outside into the drum.
 | 1 | Model label and straight-on photos of both ends with top marked | Pending |
 | 2 | Drum opening diameter, wall thickness, notch width, depth and clock position | Pending |
 | 3 | Mating barrel OD, flange OD and thickness, seal section, locking tabs and seating gap | Pending |
-| 4 | Hose socket, calipers from front face | Mouth ID 57.70 mm, front lip OD 68.12 mm, shoulder depth 27.02 mm |
+| 4 | Hose socket, calipers from front face | Mouth ID 57.70 mm, front lip OD 68.12 mm, straight wall depth 33.84 mm |
 | 5 | Clear bore ID, bag neck OD and length, retaining lip OD and distance from wall | Pending |
 | 6 | Scoop reach from wall, available clearance to filter and bag when installed | Pending |
 
@@ -131,3 +131,62 @@ a provisional 0.6 mm tangent transition into the collar surface.
 Photo 14844 and owner confirmation place the two axial ribs at 3 and 9
 o'clock with the hose latch up. Neither locking tab has a connecting rib.
 The bottom locating key remains separate from the small tab.
+
+Photo 14845 shows both side rib heights should follow the ring diameters.
+The 2 mm axial taper into the final collar is estimated. FIT 04 and both
+full inlets use this profile. FIT 01–03 retain their original ribs.
+
+## FIT 04 print observation
+
+The in-progress print photo shows loose strands under the upper collar.
+For the next revision, consider a flange-down 45° taper under that collar
+(2.245 mm radial projection). Preserve the tab retaining faces and check
+that the added material leaves room for the bucket to seat.
+
+The completed green FIT 04 coupon installed in the bucket (local photos
+14846–14850). The owner reports that the hose enters and stops. Keep this
+geometry as the baseline. The coupon omits the front 18.07 mm of the socket
+and latch, leaving 8.95 mm before the bore taper. Actual hose contact point,
+retention under pull, rotational play and sealing remain unverified.
+
+FIT 04 follow-up: no discernible rotation or wobble. Installation was
+easier than stock and pull-out resistance felt low, possibly lower than
+stock. PLA with Lightning infill was reported. The cause is unresolved.
+
+FIT 05 required considerable insertion force and failed to latch. Printed
+ID roughly 57.40 mm by calipers, uncertain. The 0.30 mm shortfall is a
+single observation. FIT 06 trials 58.10 mm without changing the stock ID.
+
+FIT 07 and both full concepts use the corrected 33.84 mm socket depth
+from the front face. FIT 01–06 retain the earlier 27.02 mm dimension.
+
+The 58.10 mm trial diameter was reported usable, slightly tighter than stock.
+Photo 14859 shows a transverse detail under the original latch bridge.
+FIT 07 has a rounded entrance and a flat underside. Confirm the profile and whether the 5.88 mm
+opening was measured at the narrowest point before modifying clearance.
+
+Photos 14860–14861 show a spring arm on the hose with a sloped hook nose,
+a steep trailing face and a small peg on the barrel beneath the arm.
+Photos 14862 and 14864 show the open back of the socket bridge. Check the
+latched assembly from this angle to locate the trailing face relative to
+the rear edge and the transverse detail. Peg contact remains unverified.
+
+Latched stock assembly (14865–14868): in 14868 the hook has sprung out
+past the bridge and its nose nearly reaches the bucket flange. The rear
+bridge edge appears to retain the hook on withdrawal. Contact with the
+underside ridge is unclear. The nominal full model leaves 18.07 − 8.25 =
+9.82 mm axially between the bridge and flange before any print tapers.
+Check hook clearance again with the flange present.
+
+FIT 07 stock latch section (cad.latch_profile): orange 6.48 mm at the
+crown, blue 8.18 mm at the catch, both from the mouth face. Purple
+2.24 mm measures the rim above the crown only. The front photo suggests the 4.80 mm top thickness and
+29.94 mm outside width include the flange. With an estimated 0.90 mm
+entry drop the rear face rises 3.46 mm (4.80 + 0.90 − 2.24), giving
+a 26.2° slope from vertical. The 3 mm outer root rounds are estimated.
+
+FIT 07 uses one rear plane across the bridge and both supports. The
+6.48 mm depth refers to the intersection with the crown before rounding.
+
+The printed FIT 07 coupon looked good and the hose latch appeared to work.
+The combined bucket and latch assembly still needs a fit test.
